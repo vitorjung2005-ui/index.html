@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador de Etiquetas Comparativas</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f0f0f0;
+        }
+
+        /* Área de Controles do Usuário */
+        .controls-container {
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 800px;
+            margin-bottom: 30px;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+        }
+
+        h1, h2 {
+            grid-column: 1 / -1;
+            text-align: center;
+            color: #333;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        label {
+            font-weight: bold;
+            color: #555;
+        }
+
+        input[type="text"], input[type="file"] {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        .btn-generate {
+            grid-column: 1 / -1;
+            padding: 15px;
+            background-color: #FF9F5F; /* Laranja do layout */
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .btn-generate:hover {
+            background-color: #e68a4d;
+        }
+
+        /* Área de Visualização e Download */
+        .preview-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 1920px; /* Grande para visualização de alta qualidade */
+            overflow: hidden; /* Evita rolagem excessiva se for muito grande */
+            margin-top: 20px;
+        }
+
+        /* O Canvas final, onde tudo é desenhado */
+        canvas {
+            display: none; /* Oculto inicialmente, desenhamos nele e depois exportamos */
+        }
+
+        /* Pré-visualizações de imagens de entrada (para o usuário) */
+        .input-preview-group {
+            display: flex;
+            gap: 20px;
+            margin-top: 20px;
+            grid-column: 1 / -1;
+            justify-content: center;
+        }
+
+        .input-preview {
+            width: 150px;
+            height: 150px;
+            border: 2px dashed #ddd;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #aaa;
+            font-size: 12px;
+            overflow: hidden;
+        }
+
+        .input-preview img {
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        /* Botão de Download */
+        .download-link {
+            display: none;
+            margin-top: 20px;
+            padding: 15px 30px;
+            background-color: #333;
+            color: white;
+            text-decoration: none;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .download-link.visible {
+            display: block;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="controls-container">
+        <h1>Gerador de Comparações</h1>
+        <h2>Etiqueta Contaminada vs. Correta</h2>
+
+        <div class="control-group">
+            <label for="inputTitle">Título Principal:</label>
+            <input type="text" id="inputTitle" value="Titulo" placeholder="Ex: Resultado da Inspeção">
+        </div>
+
+        <div class="control-group">
+            <label for="inputDesc">Descrição:</label>
+            <input type="text" id="inputDesc" value="“Descrição”" placeholder="Ex: Análise comparativa">
+        </div>
+
+        <div class="control-group">
+            <label for="inputFileContaminated">Imagem 1 (Contaminada):</label>
+            <input type="file" id="inputFileContaminated" accept="image/*">
+            <div class="input-preview" id="previewContaminated">Visualização...</div>
+        </div>
+
+        <div class="control-group">
+            <label for="inputFileCorrect">Imagem 2 (Correta):</label>
+            <input type="file" id="inputFileCorrect" accept="image/*">
+            <div class="input-preview" id="previewCorrect">Visualização...</div>
+        </div>
+
+        <button class="btn-generate" id="btnGenerate">Gerar e Baixar PNG</button>
+    </div>
+
+    <canvas id="finalCanvas" width="1920" height="1080"></canvas>
+
+    <a id="downloadLink" class="download-link" href="#" download="etiquetas_comparadas.png">Baixar Imagem Final (PNG)</a>
+
+    <script>
+        const canvas = document.getElementById('finalCanvas');
+        const ctx = canvas.getContext('2d');
+        const inputTitle = document.getElementById('inputTitle');
+        const inputDesc = document.getElementById('inputDesc');
+        const inputFileContaminated = document.getElementById('inputFileContaminated');
+        const inputFileCorrect = document.getElementById('inputFileCorrect');
+        const previewContaminated = document.getElementById('previewContaminated');
+        const previewCorrect = document.getElementById('previewCorrect');
+        const btnGenerate = document.getElementById('btnGenerate');
+        const downloadLink = document.getElementById('downloadLink');
+
+        // Carregar a imagem de layout original para obter as posições exatas
+        const layoutImage = new Image();
+        layoutImage.src = 'image_0.png'; // Você deve ter esta imagem no mesmo diretório
+        let layoutData = null;
+
+        // Armazenar as imagens carregadas
+        let imgContaminated = null;
+        let imgCorrect = null;
+
+        // Cores e dimensões para o desenho do zero
+        const CANVAS_WIDTH = 1920;
+        const CANVAS_HEIGHT = 1080;
+        const ORANGE_BG = '#FF9F5F';
+        const WHITE_BOX_WIDTH = 650;
+        const WHITE_BOX_HEIGHT = 650;
+        const BOX_Y_POSITION = 250;
+        const LEFT_BOX_X = 150;
+        const RIGHT_BOX_X = CANVAS_WIDTH - 150 - WHITE_BOX_WIDTH;
+
+        // 1. Ouvintes de Evento para carregar e pré-visualizar imagens
+        inputFileContaminated.addEventListener('change', (e) => handleImageUpload(e, previewContaminated, (img) => imgContaminated = img));
+        inputFileCorrect.addEventListener('change', (e) => handleImageUpload(e, previewCorrect, (img) => imgCorrect = img));
+
+        function handleImageUpload(event, previewElement, imageVarSetter) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    previewElement.innerHTML = ''; // Limpar o texto de espaço reservado
+                    const imgClone = img.cloneNode();
+                    previewElement.appendChild(imgClone);
+                    imageVarSetter(img);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // 2. Lógica Principal: Desenhar no Canvas e Gerar Imagem
+        btnGenerate.addEventListener('click', generateFinalImage);
+
+        async function generateFinalImage() {
+            // Limpar o canvas
+            ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // A. Fundo Laranja Sólido
+            ctx.fillStyle = ORANGE_BG;
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // B. Desenhar o Título Principal
+            const titleText = inputTitle.value || "Titulo";
+            ctx.font = "bold 80px Arial";
+            ctx.fillStyle = "black";
+            ctx.textAlign = "center";
+            ctx.fillText(titleText, CANVAS_WIDTH / 2, 120);
+
+            // C. Desenhar as duas grandes caixas brancas
+            ctx.fillStyle = "white";
+            ctx.fillRect(LEFT_BOX_X, BOX_Y_POSITION, WHITE_BOX_WIDTH, WHITE_BOX_HEIGHT);
+            ctx.fillRect(RIGHT_BOX_X, BOX_Y_POSITION, WHITE_BOX_WIDTH, WHITE_BOX_HEIGHT);
+
+            // D. Desenhar as imagens carregadas dentro das caixas brancas
+            if (imgContaminated) {
+                drawImageProp(ctx, imgContaminated, LEFT_BOX_X, BOX_Y_POSITION, WHITE_BOX_WIDTH, WHITE_BOX_HEIGHT);
+            } else {
+                ctx.font = "italic 40px Arial"; ctx.fillStyle = "gray"; ctx.textAlign = "center";
+                ctx.fillText("Anexe imagem aqui...", LEFT_BOX_X + (WHITE_BOX_WIDTH / 2), BOX_Y_POSITION + (WHITE_BOX_HEIGHT / 2));
+            }
+
+            if (imgCorrect) {
+                drawImageProp(ctx, imgCorrect, RIGHT_BOX_X, BOX_Y_POSITION, WHITE_BOX_WIDTH, WHITE_BOX_HEIGHT);
+            } else {
+                ctx.font = "italic 40px Arial"; ctx.fillStyle = "gray"; ctx.textAlign = "center";
+                ctx.fillText("Anexe imagem aqui...", RIGHT_BOX_X + (WHITE_BOX_WIDTH / 2), BOX_Y_POSITION + (WHITE_BOX_HEIGHT / 2));
+            }
+
+            // E. Desenhar os rótulos de texto abaixo das caixas
+            ctx.font = "bold 50px Arial"; ctx.fillStyle = "black"; ctx.textAlign = "left";
+            ctx.fillText("Etiqueta contaminada", LEFT_BOX_X + 10, BOX_Y_POSITION + WHITE_BOX_HEIGHT + 70);
+
+            ctx.fillText("Etiqueta correta", RIGHT_BOX_X + 10, BOX_Y_POSITION + WHITE_BOX_HEIGHT + 70);
+
+            // F. Desenhar a Descrição (Subtítulo) no rodapé
+            const descText = inputDesc.value || "“Descrição”";
+            ctx.font = "40px Arial"; ctx.textAlign = "center";
+            ctx.fillText(descText, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 60);
+
+
+            // 3. Exportar o Canvas para PNG e preparar o download
+            const imgDataURL = canvas.toDataURL("image/png");
+            downloadLink.href = imgDataURL;
+            downloadLink.textContent = "Clique para Baixar Etiquetas Comparadas.png";
+            downloadLink.classList.add('visible'); // Tornar o botão de download visível
+        }
+
+
+        // Função Utilitária: Desenhar imagem em um retângulo mantendo proporção e cortando o excesso
+        function drawImageProp(context, img, x, y, w, h, offsetX, offsetY) {
+            if (arguments.length < 5) {
+                offsetX = 0.5;
+                offsetY = 0.5;
+            } else if (arguments.length < 8) {
+                if (offsetX === undefined) offsetX = 0.5;
+                if (offsetY === undefined) offsetY = 0.5;
+            }
+
+            var iw = img.width,
+                ih = img.height,
+                r = Math.min(w / iw, h / ih),
+                nw = iw * r,   // nova largura
+                nh = ih * r,   // nova altura
+                cx, cy, cw, ch, ar = 1;
+
+            // Decidir se precisamos cortar na largura ou na altura
+            if (nw < w) ar = w / nw;
+            if (Math.abs(ar - 1) < 1e-14 && nh < h) ar = h / nh;  // nw e nh são decimais, então não === 1
+
+            nw *= ar;
+            nh *= ar;
+
+            // Calcular a área de origem
+            cw = iw / (nw / w);
+            ch = ih / (nh / h);
+
+            cx = (iw - cw) * offsetX;
+            cy = (ih - ch) * offsetY;
+
+            // Certificar-se de que os valores de origem estão dentro dos limites
+            if (cx < 0) cx = 0;
+            if (cy < 0) cy = 0;
+            if (cw > iw) cw = iw;
+            if (ch > ih) ch = ih;
+
+            // Desenhar a área de origem no destino
+            context.drawImage(img, cx, cy, cw, ch,  x, y, w, h);
+        }
+
+    </script>
+</body>
+</html>
